@@ -6,7 +6,7 @@ license = "GPL-3.0-only"
 [upstream]
 repository = "https://github.com/GuitarML/Chameleon"
 commit = "aff99fe483d4d264638f719e1ffa67575bb9f1ea"
-changes = "Built for WebAssembly, with the editor as a separate web module. The equaliser's code and the drawing of the knobs are written anew."
+changes = "Built for WebAssembly, with the editor as a separate web module. Blocks no longer drop out at 88.2 kHz and more. The equaliser's code and the drawing of the knobs are written anew."
 
 [[component]]
 name = "RTNeural"
@@ -23,16 +23,6 @@ url = "https://github.com/xtensor-stack/xsimd"
 revision = "dbba514"
 paths = ["modules/RTNeural/modules/xsimd/include"]
 notice = ["modules/RTNeural/modules/xsimd/LICENSE"]
-
-[[component]]
-name = "chowdsp_utils"
-license = "GPL-3.0-only"
-url = "https://github.com/Chowdhury-DSP/chowdsp_utils"
-revision = "a32e6d46"
-copyright = ["Copyright (c) Jatin Chowdhury, Chowdhury DSP"]
-note = "only the resampling processors"
-paths = ["modules/chowdsp_utils/modules/chowdsp_dsp/Resampling"]
-notice = ["LICENSE.txt"]
 
 [[component]]
 name = "libsamplerate"

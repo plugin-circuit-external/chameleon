@@ -16,6 +16,7 @@
 #include "Eq4Band.h"
 
 #include "RTNeuralLSTM.h"
+#include "Resampler.h"
 
 #define GAIN_ID "gain"
 #define GAIN_NAME "Gain"
@@ -44,6 +45,9 @@ public:
     //==============================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    void reset() override;
+    void clearAll();
+    std::atomic<bool> needsReset { false };
 
    #ifndef JucePlugin_PreferredChannelConfigurations
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
@@ -104,7 +108,7 @@ private:
 
     var dummyVar;
 
-    chowdsp::ResampledProcess<chowdsp::ResamplingTypes::SRCResampler<>> resampler;
+    Resampler resampler;
 
     dsp::IIR::Filter<float> dcBlocker;
 

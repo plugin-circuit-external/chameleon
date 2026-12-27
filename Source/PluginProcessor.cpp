@@ -127,6 +127,25 @@ void ChameleonAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     dcBlocker.coefficients = dsp::IIR::Coefficients<float>::makeHighPass (sampleRate, 35.0f);
     dsp::ProcessSpec spec { sampleRate, static_cast<uint32> (samplesPerBlock), 2 };
     dcBlocker.prepare (spec);
+
+    reset();
+    setLatencySamples(resampler.getLatencySamples());
+}
+
+void ChameleonAudioProcessor::reset()
+{
+    // Not at once: a model may be on its way in from the message thread
+    needsReset = true;
+}
+
+void ChameleonAudioProcessor::clearAll()
+{
+    LSTM->reset();
+    LSTM2->reset();
+    resampler.reset();
+    eq4band.reset();
+    eq4band2.reset();
+    dcBlocker.reset();
 }
 
 void ChameleonAudioProcessor::releaseResources()
@@ -164,8 +183,19 @@ void ChameleonAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
 {
     ScopedNoDenormals noDenormals;
 
+    if (needsReset.exchange(false))
+        clearAll();
+
     // Setup Audio Data
     const int numSamples = buffer.getNumSamples();
+
+    // What is no number becomes 0, and more than +40 dBFS is no signal either: it would ring for seconds
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+    {
+        auto* input = buffer.getWritePointer(ch);
+        for (int i = 0; i < numSamples; ++i)
+            input[i] = std::isfinite(input[i]) ? jlimit(-100.0f, 100.0f, input[i]) : 0.0f;
+    }
     const int numInputChannels = getTotalNumInputChannels();
     const int sampleRate = getSampleRate();
 
@@ -177,6 +207,7 @@ void ChameleonAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
     auto ampMaster = static_cast<float> (masterParam->load());
 
     dsp::AudioBlock<float> block(buffer);
+    resampler.keepInput(block);
     // Amp =============================================================================
     if (amp_state == 1) {
 
@@ -240,10 +271,23 @@ void ChameleonAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
             buffer.applyGain(2.0);
         }
     }
+    else {
+        resampler.bypass(block);
+    }
     
     // process DC blocker
     dsp::ProcessContextReplacing<float> context(block);
     dcBlocker.process(context);
+
+    // An output that is no number would stay in the filters and networks for good
+    float sum = 0.0f;
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        for (int i = 0; i < numSamples; ++i)
+            sum += std::abs(buffer.getSample(ch, i));
+    if (! std::isfinite(sum)) {
+        buffer.clear();
+        clearAll();
+    }
 }
 
 //==============================================================================

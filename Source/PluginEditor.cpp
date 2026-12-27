@@ -181,13 +181,7 @@ void ChameleonAudioProcessorEditor::colorSelectClicked() {
 
 void ChameleonAudioProcessorEditor::sliderValueChanged(Slider* slider)
 {
-    // Amp
-    if (slider == &ampBassKnob || slider == &ampMidKnob || slider == &ampTrebleKnob) {
-        processor.set_ampEQ(ampBassKnob.getValue(), ampMidKnob.getValue(), ampTrebleKnob.getValue(), ampPresenceKnob.getValue());
-    }
-    else if (slider == &ampPresenceKnob) {
-        processor.set_ampEQ(ampBassKnob.getValue(), ampMidKnob.getValue(), ampTrebleKnob.getValue(), ampPresenceKnob.getValue());
-    }
+    // The processor reads the parameters itself
 }
 
 void ChameleonAudioProcessorEditor::resetImages()

@@ -9,7 +9,9 @@
 */
 
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
+#if ! CHAMELEON_HEADLESS // the plugin without its editor
+ #include "PluginEditor.h"
+#endif
 #include <iostream>
 #include <fstream>
 
@@ -41,14 +43,6 @@ ChameleonAudioProcessor::ChameleonAudioProcessor()
     trebleParam = treeState.getRawParameterValue (TREBLE_ID);
     presenceParam = treeState.getRawParameterValue (PRESENCE_ID);
     masterParam = treeState.getRawParameterValue (MASTER_ID);
-
-    auto bassValue = static_cast<float> (bassParam->load());
-    auto midValue = static_cast<float> (midParam->load());
-    auto trebleValue = static_cast<float> (trebleParam->load());
-    auto presenceValue = static_cast<float> (presenceParam->load());
-
-    eq4band.setParameters(bassValue, midValue, trebleValue, presenceValue);
-    eq4band2.setParameters(bassValue, midValue, trebleValue, presenceValue);
 }
 
 ChameleonAudioProcessor::~ChameleonAudioProcessor()
@@ -122,8 +116,8 @@ void ChameleonAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
 {
     // Use this method as the place to do any pre-playback
     // initialisation that you need..
-    LSTM.reset();
-    LSTM2.reset();
+    LSTM->reset();
+    LSTM2->reset();
 
     // prepare resampler for target sample rate: 44.1 kHz
     constexpr double targetSampleRate = 44100.0;
@@ -203,11 +197,11 @@ void ChameleonAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
         {
             // Apply LSTM model
             if (ch == 0) {
-                LSTM.process(block44k.getChannelPointer(0), block44k.getChannelPointer(0), (int) block44k.getNumSamples());
+                LSTM->process(block44k.getChannelPointer(0), block44k.getChannelPointer(0), (int) block44k.getNumSamples());
             
             }
             else if (ch == 1) {
-                LSTM2.process(block44k.getChannelPointer(1), block44k.getChannelPointer(1), (int) block44k.getNumSamples());
+                LSTM2->process(block44k.getChannelPointer(1), block44k.getChannelPointer(1), (int) block44k.getNumSamples());
             }
         }
 
@@ -215,7 +209,8 @@ void ChameleonAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
         // resample back to original sample rate
         resampler.processOut (block44k, block);
 
-        //eq4band.setParameters(bassValue, midValue, trebleValue, presenceValue);
+        eq4band.setParameters(bassValue, midValue, trebleValue, presenceValue);
+        eq4band2.setParameters(bassValue, midValue, trebleValue, presenceValue);
 
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
         {
@@ -241,7 +236,7 @@ void ChameleonAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
         }
 
         // Custom Level for quieter models
-        if (current_model_index == 2) {
+        if (playing_model_index == 2) {
             buffer.applyGain(2.0);
         }
     }
@@ -254,12 +249,20 @@ void ChameleonAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
 //==============================================================================
 bool ChameleonAudioProcessor::hasEditor() const
 {
+   #if CHAMELEON_HEADLESS
+    return false;
+   #else
     return true; // (change this to false if you choose to not supply an editor)
+   #endif
 }
 
 AudioProcessorEditor* ChameleonAudioProcessor::createEditor()
 {
+   #if CHAMELEON_HEADLESS
+    return nullptr;
+   #else
     return new ChameleonAudioProcessorEditor (*this);  // Note: error on this line caused by unused inherited classes in Editor
+   #endif
 }
 
 //==============================================================================
@@ -286,51 +289,48 @@ void ChameleonAudioProcessor::setStateInformation (const void* data, int sizeInB
     {
         if (xmlState->hasTagName (treeState.state.getType()))
         {
+            // A value that is no number would stay in the filters: such a parameter gets its default
+            for (auto* parameter = xmlState->getFirstChildElement(); parameter != nullptr;)
+            {
+                auto* next = parameter->getNextElement();
+                if (! std::isfinite ((float) parameter->getDoubleAttribute ("value")))
+                    xmlState->removeChildElement (parameter, true);
+                parameter = next;
+            }
             treeState.replaceState (juce::ValueTree::fromXml (*xmlState));
             current_model_index = xmlState->getIntAttribute ("current_tone");
             setMode();
 
+           #if ! CHAMELEON_HEADLESS
             if (auto* editor = dynamic_cast<ChameleonAudioProcessorEditor*> (getActiveEditor()))
                 editor->resetImages();
+           #endif
         }
     }
 }
 
-void ChameleonAudioProcessor::set_ampEQ(float bass_slider, float mid_slider, float treble_slider, float presence_slider)
-{
-    eq4band.setParameters(bass_slider, mid_slider, treble_slider, presence_slider);
-    eq4band2.setParameters(bass_slider, mid_slider, treble_slider, presence_slider);
-}
-
 void ChameleonAudioProcessor::setMode()
 {
-    
-    if (current_model_index ==0) {
-        MemoryInputStream jsonInputStream(BinaryData::red_json, BinaryData::red_jsonSize, false);
-        nlohmann::json weights_json = nlohmann::json::parse(jsonInputStream.readEntireStreamAsString().toStdString());
-        LSTM.reset();
-        LSTM2.reset();
-        LSTM.load_json(weights_json);
-        LSTM2.load_json(weights_json);
+    if (current_model_index < 0 || current_model_index > 2)
+        current_model_index = 0;
 
-    } else if (current_model_index == 1) {
-        MemoryInputStream jsonInputStream(BinaryData::gold_json, BinaryData::gold_jsonSize, false);
-        nlohmann::json weights_json = nlohmann::json::parse(jsonInputStream.readEntireStreamAsString().toStdString());
-        LSTM.reset();
-        LSTM2.reset();
-        LSTM.load_json(weights_json);
-        LSTM2.load_json(weights_json);
+    const char* const models[] = { BinaryData::red_json, BinaryData::gold_json, BinaryData::green_json };
+    const int sizes[] = { BinaryData::red_jsonSize, BinaryData::gold_jsonSize, BinaryData::green_jsonSize };
+    const char* const model = models[current_model_index];
+    const auto weights_json = nlohmann::json::parse(model, model + sizes[current_model_index]);
 
-    } else if (current_model_index == 2) {
-        MemoryInputStream jsonInputStream(BinaryData::green_json, BinaryData::green_jsonSize, false);
-        nlohmann::json weights_json = nlohmann::json::parse(jsonInputStream.readEntireStreamAsString().toStdString());
-        LSTM.reset();
-        LSTM2.reset();
-        LSTM.load_json(weights_json);
-        LSTM2.load_json(weights_json);
+    // Built beside the ones that may be playing, and then exchanged
+    auto newLSTM = std::make_unique<RT_LSTM>(), newLSTM2 = std::make_unique<RT_LSTM>();
+    newLSTM->load_json(weights_json);
+    newLSTM2->load_json(weights_json);
+    newLSTM->reset();
+    newLSTM2->reset();
 
-    }
-  
+    this->suspendProcessing(true);
+    std::swap(LSTM, newLSTM);
+    std::swap(LSTM2, newLSTM2);
+    playing_model_index = current_model_index;
+    this->suspendProcessing(false);
 }
 //==============================================================================
 // This creates new instances of the plugin..

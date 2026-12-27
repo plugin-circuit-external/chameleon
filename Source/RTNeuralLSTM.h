@@ -1,7 +1,7 @@
 #pragma once
 
+#include <nlohmann/json.hpp>
 #include <RTNeural/RTNeural.h>
-//#include <RTNeural.h>
 
 class RT_LSTM
 {

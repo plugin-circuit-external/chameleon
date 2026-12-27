@@ -74,7 +74,6 @@ public:
     void getStateInformation (MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    void set_ampEQ(float bass_slider, float mid_slider, float treble_slider, float presence_slider);
     void setMode();
 
     // Pedal/amp states
@@ -82,8 +81,9 @@ public:
     int current_model_index = 0; // 0 = red, 1 = gold, 2 = green
     int fromUpDown = 0;
   
-    RT_LSTM LSTM;
-    RT_LSTM LSTM2;
+    std::unique_ptr<RT_LSTM> LSTM = std::make_unique<RT_LSTM>();
+    std::unique_ptr<RT_LSTM> LSTM2 = std::make_unique<RT_LSTM>();
+    int playing_model_index = 0; // the one the networks have
 
     AudioProcessorValueTreeState treeState;
 
